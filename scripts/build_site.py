@@ -33,6 +33,7 @@ from pygments.util import ClassNotFound
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LANGUAGES = (("go", "Go"), ("python", "Python"), ("typescript", "TypeScript"), ("java", "Java"))
 SITE_TITLE = "Runtime Conditions Extension Registry"
+SITE_URL = "https://extensions.runtimeconditions.io"
 DEFAULT_REPOSITORY = "https://github.com/runtimeconditions/extensions"
 LEXER_ALIASES = {"condition": "yaml", "ts": "typescript", "sh": "shell", "text": "text"}
 ABSOLUTE_LINK = re.compile(r"^(?:[a-z][a-z0-9+.-]*:|#|/)", re.I)
@@ -585,12 +586,23 @@ def fill_template(template: str, values: dict[str, str]) -> str:
     return re.sub(r"\{\{([a-z_]+)\}\}", replace, template)
 
 
+def social_labels(labels: list[tuple[str, str]]) -> str:
+    """Extra lines that Slack shows in a link preview, such as the latest version."""
+    lines = []
+    for number, (label, data) in enumerate(labels[:2], start=1):
+        lines.append(f'    <meta name="twitter:label{number}" content="{escape(label)}" />')
+        lines.append(f'    <meta name="twitter:data{number}" content="{escape(data)}" />')
+    return "\n".join(lines)
+
+
 def page(
     template: str,
     *,
     title: str,
     description: str,
     main: str,
+    path: str = "/",
+    labels: list[tuple[str, str]] | None = None,
     breadcrumb: list[tuple[str, str | None]],
     current: str = "",
     main_class: str = "",
@@ -608,6 +620,8 @@ def page(
         {
             "title": escape(title),
             "description": escape(description),
+            "url": escape(SITE_URL + path),
+            "social_labels": social_labels(labels or []),
             "breadcrumb": crumbs,
             "current_home": selected if current == "home" else "",
             "current_extensions": selected if current in ("extensions", "available") else "",
@@ -724,6 +738,7 @@ def build(registry: dict, output: Path, extensions_root: Path | None = None, roo
             title=f"Available extensions - {SITE_TITLE}",
             description="Every Runtime Conditions extension, with its kinds and its Go, Python, TypeScript and Java packages.",
             main=listing,
+            path="/extensions/",
             breadcrumb=[("Available extensions", None)],
             current="available",
             main_class="list",
@@ -744,11 +759,18 @@ def build(registry: dict, output: Path, extensions_root: Path | None = None, roo
             ]
             if index:
                 crumbs.append((version["version"], None))
+            languages = [label for key, label in LANGUAGES if key in version["packages"]]
+            labels = [("Version", version["version"] + (" (latest)" if index == 0 else ""))]
+            if languages:
+                labels.append(("Packages", ", ".join(languages)))
             html = page(
                 template,
                 title=f"{extension['slug']} {version['version']} - {SITE_TITLE}",
                 description=description,
                 main=main,
+                # The latest version is served at two paths; both point to the short one.
+                path=extension_url(extension) if index == 0 else extension_url(extension, version["version"]),
+                labels=labels,
                 breadcrumb=crumbs,
                 current="extensions",
                 main_class="detail",
@@ -773,6 +795,7 @@ def build(registry: dict, output: Path, extensions_root: Path | None = None, roo
                 '<p class="lead">This page does not exist. Search for an extension, or open '
                 '<a href="/extensions/">Available extensions</a>.</p>'
             ),
+            path="/404.html",
             breadcrumb=[("Page not found", None)],
             namespaces=namespace_nav(registry),
         ),

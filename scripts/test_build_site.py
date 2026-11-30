@@ -393,6 +393,31 @@ class BuildTest(unittest.TestCase):
             index = json.loads((output / "search-index.json").read_text(encoding="utf-8"))
             self.assertEqual([entry["slug"] for entry in index], ["aws/sqs", "rc/config"])
 
+    def test_pages_carry_link_preview_tags(self):
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp)
+            registry_path = temp / "registry.json"
+            registry_path.write_text(json.dumps(REGISTRY), encoding="utf-8")
+            output = temp / "site"
+            self.assertEqual(build_site.main(["--registry", str(registry_path), "--output", str(output)]), 0)
+            latest = (output / "extensions/aws/sqs/index.html").read_text(encoding="utf-8")
+            pinned = (output / "extensions/aws/sqs/0.2.0/index.html").read_text(encoding="utf-8")
+            older = (output / "extensions/aws/sqs/0.1.0/index.html").read_text(encoding="utf-8")
+            home = (output / "index.html").read_text(encoding="utf-8")
+            url = '<meta property="og:url" content="https://extensions.runtimeconditions.io/extensions/aws/sqs/" />'
+            self.assertIn(url, latest)
+            self.assertIn(url, pinned, "both copies of the latest version point to the short path")
+            self.assertIn("https://extensions.runtimeconditions.io/extensions/aws/sqs/0.1.0/", older)
+            self.assertIn('<meta name="twitter:card" content="summary_large_image" />', home)
+            self.assertIn('content="https://extensions.runtimeconditions.io/assets/social-card.jpg"', home)
+            self.assertIn('<meta name="twitter:data1" content="0.2.0 (latest)" />', latest)
+            self.assertIn('<meta name="twitter:data2" content="Go, TypeScript" />', latest)
+            self.assertNotIn("twitter:label2", older, "a version without packages has no Packages line")
+            self.assertNotIn("twitter:label", home)
+            self.assertNotIn("{{", home)
+            for name in ("social-card.jpg", "apple-touch-icon.png", "icon-32.png"):
+                self.assertTrue((output / "assets" / name).is_file(), name)
+
     def test_empty_registry_fails(self):
         with tempfile.TemporaryDirectory() as temp:
             registry_path = Path(temp) / "registry.json"
