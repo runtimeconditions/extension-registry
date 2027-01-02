@@ -22,6 +22,10 @@ packages:
         coordinate: io.runtimeconditions.bindings:runtimeconditions-demo-queue
         version: 0.1.0
         sourceDirectory: bindings/demo-queue/java
+      rust:
+        coordinate: runtimeconditions-demo-queue
+        version: 0.1.0
+        sourceDirectory: bindings/demo-queue/rust
 """
 
 
@@ -144,7 +148,7 @@ class RegistryTest(unittest.TestCase):
         latest, older = queue["versions"]
         self.assertEqual(older["packages"], {})
         self.assertEqual(latest["packageKey"], "demo-queue")
-        self.assertEqual(sorted(latest["packages"]), ["go", "java"])
+        self.assertEqual(sorted(latest["packages"]), ["go", "java", "rust"])
         go = latest["packages"]["go"]
         self.assertEqual(go["registryUrl"], "https://pkg.go.dev/runtimeconditions.io/x/demo/queue@v0.3.0")
         self.assertEqual(go["readme"], "bindings/demo-queue/go/README.md")
@@ -154,6 +158,12 @@ class RegistryTest(unittest.TestCase):
             "https://central.sonatype.com/artifact/io.runtimeconditions.bindings/runtimeconditions-demo-queue/0.1.0",
         )
         self.assertIsNone(java["readme"])
+        rust = latest["packages"]["rust"]
+        self.assertEqual(
+            rust["registryUrl"],
+            "https://crates.io/crates/runtimeconditions-demo-queue/0.1.0",
+        )
+        self.assertIsNone(rust["readme"])
 
     def test_a_package_for_an_unknown_extension_fails(self):
         self.write(
@@ -216,20 +226,29 @@ class HistoryTest(unittest.TestCase):
         RegistryTest.setUp(self)
         go = "bindings/demo-queue/go/runtimeconditions.bindings.yaml"
         java = "bindings/demo-queue/java/src/runtimeconditions.bindings.yaml"
+        rust = "bindings/demo-queue/rust/runtimeconditions/runtimeconditions.bindings.yaml"
         self.git("init", "-q")
         self.write(go, manifest(QUEUE.format("0.9.0"), "v0.2.0"))
-        self.commit("go 0.2.0 from 0.9.0")
+        self.write(rust, manifest(QUEUE.format("0.9.0"), "0.0.1"))
+        self.commit("go 0.2.0 and rust 0.0.1 from 0.9.0")
         self.git("tag", "bindings/demo-queue/go/v0.2.0")
         # The same version regenerated later is not what the tag published.
         self.write(go, manifest(QUEUE.format("0.10.0"), "v0.2.0"))
         self.commit("go 0.2.0 regenerated")
         self.write(go, manifest(QUEUE.format("0.10.0"), "v0.3.0"))
         self.write(java, manifest("https://runtimeconditions.io/demo-queue:0.10.0", "0.1.0"))
-        self.commit("go 0.3.0 and java 0.1.0")
+        self.write(rust, manifest(QUEUE.format("0.10.0"), "0.1.0"))
+        self.commit("go 0.3.0, java 0.1.0 and rust 0.1.0")
 
     def fetch(self, url):
         if "maven" in url:
             return 200, "<metadata><versioning><versions><version>0.1.0</version></versions></versioning></metadata>"
+        if "index.crates.io" in url:
+            return (
+                200,
+                '{"name":"runtimeconditions-demo-queue","vers":"0.0.1","yanked":true}\n'
+                '{"name":"runtimeconditions-demo-queue","vers":"0.1.0","yanked":false}\n',
+            )
         return None
 
     def test_tags_decide_go_and_older_versions_get_their_packages(self):
@@ -246,13 +265,41 @@ class HistoryTest(unittest.TestCase):
 
     def test_early_ids_map_to_the_catalog_and_registries_set_published(self):
         registry = build_registry.build(self.root, check_registries=True, fetch=self.fetch)
-        latest = self.extension(registry, "demo/queue")["versions"][0]
+        latest, older = self.extension(registry, "demo/queue")["versions"]
         self.assertEqual(latest["packages"]["java"]["published"], True)
+        self.assertEqual(latest["packages"]["rust"]["published"], True)
+        self.assertEqual(older["packages"]["rust"]["version"], "0.0.1")
+        self.assertEqual(older["packages"]["rust"]["published"], True)
+
+    def test_crates_index_url_prefixes_and_case_normalization(self):
+        cases = [
+            ("a", "https://index.crates.io/1/a"),
+            ("ab", "https://index.crates.io/2/ab"),
+            ("abc", "https://index.crates.io/3/a/abc"),
+            (
+                "runtimeconditions-common-integrations",
+                "https://index.crates.io/ru/nt/runtimeconditions-common-integrations",
+            ),
+            ("MyCrate", "https://index.crates.io/my/cr/mycrate"),
+        ]
+        for name, expected in cases:
+            with self.subTest(name=name):
+                self.assertEqual(build_registry.crates_index_url(name), expected)
+        with self.assertRaises(build_registry.RegistryError):
+            build_registry.crates_index_url("")
+
+    def test_registry_url_for_rust(self):
+        self.assertEqual(
+            build_registry.registry_url("rust", "runtimeconditions-aws-s3", "0.3.0"),
+            "https://crates.io/crates/runtimeconditions-aws-s3/0.3.0",
+        )
 
     def test_without_registry_checks_published_is_unknown(self):
         registry = build_registry.build(self.root)
         java = self.extension(registry, "demo/queue")["versions"][0]["packages"]["java"]
+        rust = self.extension(registry, "demo/queue")["versions"][0]["packages"]["rust"]
         self.assertIsNone(java["published"])
+        self.assertIsNone(rust["published"])
 
     def test_registry_answers(self):
         self.assertEqual(build_registry.registry_versions("python", "x", lambda url: (404, "")), set())
@@ -264,6 +311,30 @@ class HistoryTest(unittest.TestCase):
         seen = []
         build_registry.registry_versions("typescript", "@scope/x", lambda url: seen.append(url))
         self.assertEqual(seen, ["https://registry.npmjs.org/@scope%2fx"])
+
+        ndjson = (
+            '\n'
+            '{"name":"demo","vers":"0.1.0","yanked":true}\n'
+            '\n'
+            '{"name":"demo","vers":"0.2.0","yanked":false}\n'
+        )
+        rust_seen = []
+
+        def rust_fetch(url):
+            rust_seen.append(url)
+            return 200, ndjson
+
+        self.assertEqual(
+            build_registry.registry_versions("rust", "MyCrate", rust_fetch),
+            {"0.1.0", "0.2.0"},
+        )
+        self.assertEqual(rust_seen, ["https://index.crates.io/my/cr/mycrate"])
+        self.assertEqual(build_registry.registry_versions("rust", "demo", lambda url: (404, "")), set())
+        self.assertIsNone(build_registry.registry_versions("rust", "demo", lambda url: (500, "")))
+        self.assertIsNone(build_registry.registry_versions("rust", "demo", lambda url: (200, "")))
+        self.assertIsNone(build_registry.registry_versions("rust", "demo", lambda url: (200, "  \n\t\n")))
+        self.assertIsNone(build_registry.registry_versions("rust", "demo", lambda url: (200, "not-json\n")))
+        self.assertIsNone(build_registry.registry_versions("rust", "demo", lambda url: (200, '{"name":"demo"}\n')))
 
 
 if __name__ == "__main__":

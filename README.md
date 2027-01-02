@@ -56,7 +56,7 @@ version it has:
 - kinds, interface types, fields and allowed values (schemas are left out,
   the definition URL has them);
 - dependencies on other extensions;
-- the Go, Python, TypeScript and Java packages generated from that version,
+- the Go, Python, TypeScript, Java and Rust packages generated from that version,
   taken from `tooling/extension-bindings/packages.yaml`, with links to each
   package registry and the package README path.
 
@@ -67,7 +67,7 @@ git history of the extensions checkout. Go release tags decide Go versions,
 because a tag holds exactly what was published. This needs a full clone with
 tags; a shallow clone only gets today's packages.
 
-With `--check-registries` the script asks PyPI, npm and Maven Central which
+With `--check-registries` the script asks PyPI, npm, Maven Central and crates.io which
 versions exist. Each language then shows the newest published version, and a
 generated version that is not published yet is marked as such. Go is always
 checked against its tags.

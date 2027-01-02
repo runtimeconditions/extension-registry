@@ -31,7 +31,13 @@ from pygments.lexers import get_lexer_by_name
 from pygments.util import ClassNotFound
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-LANGUAGES = (("go", "Go"), ("python", "Python"), ("typescript", "TypeScript"), ("java", "Java"))
+LANGUAGES = (
+    ("go", "Go"),
+    ("python", "Python"),
+    ("typescript", "TypeScript"),
+    ("java", "Java"),
+    ("rust", "Rust"),
+)
 SITE_TITLE = "Runtime Conditions Extension Registry"
 SITE_URL = "https://extensions.runtimeconditions.io"
 DEFAULT_REPOSITORY = "https://github.com/runtimeconditions/extensions"
@@ -715,7 +721,7 @@ def build(registry: dict, output: Path, extensions_root: Path | None = None, roo
         page(
             template,
             title=SITE_TITLE,
-            description="Find Runtime Conditions extensions and the Go, Python, TypeScript and Java packages generated from them.",
+            description="Find Runtime Conditions extensions and the Go, Python, TypeScript, Java and Rust packages generated from them.",
             main=fill_template(home, {"home_list": render_home_list(registry)}),
             breadcrumb=[("Home", None)],
             current="home",
@@ -727,7 +733,7 @@ def build(registry: dict, output: Path, extensions_root: Path | None = None, roo
     listing = (
         "<h1>Available extensions</h1>"
         f'<p class="lead">{count_text(len(extensions))} you can declare in a Profile. Each one lists its kinds '
-        "and the packages generated for <strong>Go, Python, TypeScript and Java</strong>.</p>"
+        "and the packages generated for <strong>Go, Python, TypeScript, Java and Rust</strong>.</p>"
         f"{render_cards(extensions)}"
     )
     write(
@@ -736,7 +742,7 @@ def build(registry: dict, output: Path, extensions_root: Path | None = None, roo
         page(
             template,
             title=f"Available extensions - {SITE_TITLE}",
-            description="Every Runtime Conditions extension, with its kinds and its Go, Python, TypeScript and Java packages.",
+            description="Every Runtime Conditions extension, with its kinds and its Go, Python, TypeScript, Java and Rust packages.",
             main=listing,
             path="/extensions/",
             breadcrumb=[("Available extensions", None)],

@@ -66,6 +66,16 @@ REGISTRY = {
                         }
                     ],
                     packages={
+                        "rust": dict(
+                            package(
+                                "runtimeconditions-aws-sqs",
+                                "0.2.0",
+                                readme="bindings/aws-sqs/rust/README.md",
+                                directory="bindings/aws-sqs/rust",
+                            ),
+                            registryUrl="https://crates.io/crates/runtimeconditions-aws-sqs/0.2.0",
+                            published=True,
+                        ),
                         "typescript": package("@runtimeconditions/aws-sqs", "0.2.0", directory="bindings/aws-sqs/typescript"),
                         "go": package(
                             "runtimeconditions.io/x/aws/sqs",
@@ -117,6 +127,20 @@ package main
 ```
 
 See [the guide](docs/guide.md) and [the spec](https://runtimeconditions.io/spec.html).
+"""
+
+RUST_README = """<!-- Code generated. -->
+
+# runtimeconditions-aws-sqs
+
+Use this crate for SQS.
+
+```toml
+[dependencies]
+runtimeconditions-aws-sqs = "0.2.0"
+```
+
+Runtime Conditions extension: https://runtimeconditions.io/extensions/aws/sqs/0.2.0/runtimeconditions.extension.yaml
 """
 
 CATALOG_README = """# AWS SQS extension
@@ -246,10 +270,27 @@ class PageTest(unittest.TestCase):
         self.assertIn("&lt;SQS&gt;", html)
         self.assertNotIn("More detail here", html)
         self.assertLess(html.index(">Go "), html.index(">TypeScript "))
+        self.assertLess(html.index(">TypeScript "), html.index(">Rust "))
         self.assertNotIn("<p>", build_site.card(REGISTRY["extensions"][1]))
 
+    def test_all_five_language_badges_order_correctly(self):
+        all_packages = {
+            "rust": package("rc-demo", "0.1.0", directory="bindings/demo/rust"),
+            "java": package("io.rc:demo", "0.1.0", directory="bindings/demo/java"),
+            "typescript": package("@rc/demo", "0.1.0", directory="bindings/demo/typescript"),
+            "python": package("rc-demo", "0.1.0", directory="bindings/demo/python"),
+            "go": package("rc.io/x/demo", "0.1.0", directory="bindings/demo/go"),
+        }
+        html = build_site.badges(all_packages)
+        positions = [html.index(f">{label} ") for label in ("Go", "Python", "TypeScript", "Java", "Rust")]
+        self.assertEqual(positions, sorted(positions))
+
     def test_extension_page_shows_kinds_fields_values_and_packages(self):
-        html, sections = self.page("aws/sqs", readmes={"bindings/aws-sqs/go/README.md": README})
+        readmes = {
+            "bindings/aws-sqs/go/README.md": README,
+            "bindings/aws-sqs/rust/README.md": RUST_README,
+        }
+        html, sections = self.page("aws/sqs", readmes=readmes)
         self.assertEqual(
             [identifier for identifier, _, _ in sections], ["overview", "packages", "kinds", "interface-types"]
         )
@@ -257,9 +298,16 @@ class PageTest(unittest.TestCase):
         self.assertIn("<code>interface.operations[].name</code>", html)
         self.assertIn("Send one message.", html)
         self.assertIn('id="tab-go"', html)
+        self.assertIn('id="tab-rust"', html)
         self.assertIn('href="https://github.com/runtimeconditions/extensions/blob/abc123/bindings/aws-sqs/go/docs/guide.md"', html)
-        typescript = html[html.index('id="package-typescript"') :]
+        typescript = html[html.index('id="package-typescript"') : html.index('id="package-rust"')]
         self.assertNotIn('class="md readme"', typescript)
+        rust = html[html.index('id="package-rust"') :]
+        self.assertIn('class="md readme"', rust)
+        self.assertIn("https://crates.io/crates/runtimeconditions-aws-sqs/0.2.0", rust)
+        self.assertIn("[dependencies]", rust)
+        self.assertNotIn("Use this crate for SQS.", rust)
+        self.assertNotIn("Runtime Conditions extension:", rust)
         self.assertNotIn("older version", html)
 
     def test_extension_readme_comes_first_and_is_in_on_this_page(self):
@@ -309,9 +357,17 @@ class PageTest(unittest.TestCase):
         entries = build_site.search_index(REGISTRY)
         sqs = entries[0]
         self.assertEqual(sqs["url"], "/extensions/aws/sqs/")
-        for term in ("aws/sqs", "aws.sqs", "queue", "operations", "@runtimeconditions/aws-sqs"):
+        for term in (
+            "aws/sqs",
+            "aws.sqs",
+            "queue",
+            "operations",
+            "@runtimeconditions/aws-sqs",
+            "runtimeconditions-aws-sqs",
+        ):
             self.assertIn(term, sqs["terms"])
         self.assertIn('class="card"', sqs["card"])
+        self.assertIn(">Rust ", sqs["card"])
 
     def test_unpublished_packages_are_marked_and_have_no_registry_link(self):
         unpublished = dict(
@@ -324,6 +380,18 @@ class PageTest(unittest.TestCase):
         self.assertIn("Not published yet", html)
         self.assertNotIn("<dt>Registry</dt>", html)
         self.assertIn("<dt>Also from this version</dt><dd>0.2.0</dd>", html)
+
+        unpublished_rust = dict(
+            package("runtimeconditions-demo", "0.1.0", directory="bindings/demo/rust"),
+            registryUrl="https://crates.io/crates/runtimeconditions-demo/0.1.0",
+            published=False,
+            versions=[{"version": "0.1.0", "published": False}],
+        )
+        self.assertIn('class="badge unpublished"', build_site.badges({"rust": unpublished_rust}))
+        rust_html = build_site.package_panel(REGISTRY, {}, "rust", "Rust", unpublished_rust, {})
+        self.assertIn("Not published yet", rust_html)
+        self.assertNotIn("<dt>Registry</dt>", rust_html)
+        self.assertNotIn("https://crates.io/crates/", rust_html)
 
     def test_older_readmes_link_to_their_commit(self):
         old = dict(
@@ -390,6 +458,7 @@ class BuildTest(unittest.TestCase):
             self.assertIn('href="/extensions/" aria-current="page"', listing)
             home = (output / "index.html").read_text(encoding="utf-8")
             self.assertIn('<a href="/extensions/aws/sqs/">sqs</a>', home)
+            self.assertIn("Rust crates on crates.io", home)
             index = json.loads((output / "search-index.json").read_text(encoding="utf-8"))
             self.assertEqual([entry["slug"] for entry in index], ["aws/sqs", "rc/config"])
 
@@ -411,7 +480,7 @@ class BuildTest(unittest.TestCase):
             self.assertIn('<meta name="twitter:card" content="summary_large_image" />', home)
             self.assertIn('content="https://extensions.runtimeconditions.io/assets/social-card.jpg"', home)
             self.assertIn('<meta name="twitter:data1" content="0.2.0 (latest)" />', latest)
-            self.assertIn('<meta name="twitter:data2" content="Go, TypeScript" />', latest)
+            self.assertIn('<meta name="twitter:data2" content="Go, TypeScript, Rust" />', latest)
             self.assertNotIn("twitter:label2", older, "a version without packages has no Packages line")
             self.assertNotIn("twitter:label", home)
             self.assertNotIn("{{", home)

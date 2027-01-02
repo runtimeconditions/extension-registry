@@ -4,8 +4,8 @@ the runtimeconditions/extensions repository.
 It finds extension definitions the same way the main site does: release files
 under catalog/<namespace>/<name>/releases/<version>/ and definition files
 directly under catalog/<namespace>/<name>/. The package catalog
-(tooling/extension-bindings/packages.yaml) says which Go, Python, TypeScript
-and Java packages are generated from which extension version.
+(tooling/extension-bindings/packages.yaml) says which Go, Python, TypeScript,
+Java and Rust packages are generated from which extension version.
 
 The output has no timestamps, so the same input always gives the same file.
 """
@@ -29,7 +29,7 @@ SCHEMA_VERSION = 1
 EXPECTED_HOST = "runtimeconditions.io"
 DEFINITION_KIND = "RuntimeConditionsExtensionDefinition"
 PACKAGE_CATALOG = Path("tooling/extension-bindings/packages.yaml")
-LANGUAGES = ("go", "python", "typescript", "java")
+LANGUAGES = ("go", "python", "typescript", "java", "rust")
 BINDING_MANIFEST = "runtimeconditions.bindings.yaml"
 ID_PATH = re.compile(r"^/extensions/([^/]+)/([^/]+)/([^/]+)/runtimeconditions\.extension\.yaml$")
 SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
@@ -149,6 +149,8 @@ def registry_url(language: str, coordinate: str, version: str) -> str:
     if language == "java":
         group, artifact = coordinate.split(":", 1)
         return f"https://central.sonatype.com/artifact/{group}/{artifact}/{version}"
+    if language == "rust":
+        return f"https://crates.io/crates/{coordinate}/{version}"
     raise RegistryError(f"unknown package language {language!r}")
 
 
@@ -338,6 +340,20 @@ def fetch_url(url: str) -> tuple[int, str] | None:
         return None
 
 
+def crates_index_url(coordinate: str) -> str:
+    """Cargo Sparse Index URL for a crate name on crates.io."""
+    low = coordinate.lower()
+    if not low:
+        raise RegistryError("crate name cannot be empty")
+    if len(low) <= 2:
+        prefix = str(len(low))
+    elif len(low) == 3:
+        prefix = f"3/{low[0]}"
+    else:
+        prefix = f"{low[:2]}/{low[2:4]}"
+    return f"https://index.crates.io/{prefix}/{low}"
+
+
 def registry_versions(language: str, coordinate: str, fetch=fetch_url) -> set[str] | None:
     """Versions a public registry lists for a package, or None when it cannot be asked."""
     if language == "python":
@@ -347,6 +363,8 @@ def registry_versions(language: str, coordinate: str, fetch=fetch_url) -> set[st
     elif language == "java":
         group, artifact = coordinate.split(":", 1)
         url = f"https://repo1.maven.org/maven2/{group.replace('.', '/')}/{artifact}/maven-metadata.xml"
+    elif language == "rust":
+        url = crates_index_url(coordinate)
     else:
         return None
     response = fetch(url)
@@ -362,6 +380,17 @@ def registry_versions(language: str, coordinate: str, fetch=fetch_url) -> set[st
             return set(json.loads(body).get("releases", {}))
         if language == "typescript":
             return set(json.loads(body).get("versions", {}))
+        if language == "rust":
+            versions: set[str] = set()
+            for line in body.splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                entry = json.loads(line)
+                if not isinstance(entry, dict) or not isinstance(entry.get("vers"), str):
+                    return None
+                versions.add(entry["vers"])
+            return versions or None
         return set(re.findall(r"<version>([^<]+)</version>", body))
     except ValueError:
         return None
@@ -557,7 +586,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check-registries",
         action="store_true",
-        help="ask PyPI, npm and Maven Central which package versions are published",
+        help="ask PyPI, npm, Maven Central and crates.io which package versions are published",
     )
     args = parser.parse_args(argv)
     try:
